@@ -9,7 +9,6 @@ on:
 permissions:
   contents: read
 
-# Tự hủy run cũ cùng nhánh khi có run mới -> không tốn phút vô ích
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -22,6 +21,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: ensure app icon
+        run: |
+          set -euo pipefail
+          CAT="HaiTacDoiMatKhau/Assets.xcassets"
+          DIR="$CAT/AppIcon.appiconset"
+          mkdir -p "$DIR"
+
+          if [ ! -f "$CAT/Contents.json" ]; then
+            printf '{\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n' > "$CAT/Contents.json"
+          fi
+
+          if [ ! -f "$DIR/Contents.json" ]; then
+            cat > "$DIR/Contents.json" <<'JSON'
+          {
+            "images" : [
+              {
+                "filename" : "AppIcon-1024.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          JSON
+          fi
+
+          if [ ! -f "$DIR/AppIcon-1024.png" ]; then
+            python3 - <<'PY'
+          import struct, zlib
+          w = h = 1024
+          row = b'\x00' + bytes([0x1E, 0x88, 0xE5]) * w
+          raw = row * h
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+          png = (b'\x89PNG\r\n\x1a\n'
+                 + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                 + chunk(b'IDAT', zlib.compress(raw, 9))
+                 + chunk(b'IEND', b''))
+          open('HaiTacDoiMatKhau/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png', 'wb').write(png)
+          PY
+          fi
+
+          ls -lh "$DIR"
+
       - name: show-env
         run: |
           xcodebuild -version
@@ -31,17 +78,14 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-
           if command -v xcodegen >/dev/null 2>&1; then
             xcodegen --version
             exit 0
           fi
-
           if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen; then
             xcodegen --version
             exit 0
           fi
-
           VER=2.42.0
           curl -fsSL --retry 3 --retry-delay 2 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
@@ -62,8 +106,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-dd-
 
+      - name: list schemes
+        run: xcodebuild -list -project HaiTacDoiMatKhau.xcodeproj
+
       - name: build
-        timeout-minutes: 30
         run: |
           set -o pipefail
           xcodebuild -project HaiTacDoiMatKhau.xcodeproj \
@@ -72,8 +118,15 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
-            -quiet \
-            build
+            build 2>&1 | tee build.log
+
+      - name: show build errors
+        if: failure()
+        run: |
+          echo "===== ERRORS ====="
+          grep -nE "error:|fatal error:|BUILD FAILED|The following build commands failed|does not exist|not found" build.log \
+            | sed -E 's|/Users/runner/work/[^ ]*/||g' \
+            | head -60
 
       - name: package
         run: |
