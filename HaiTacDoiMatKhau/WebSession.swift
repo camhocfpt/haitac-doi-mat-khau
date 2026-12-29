@@ -7,7 +7,11 @@ import WebKit
 final class WebSession: NSObject, ObservableObject {
 
     static let changePasswordURL = URL(string: "https://haitactihon.com/forum/change-password.html")!
+    static let forumURL = URL(string: "https://haitactihon.com/forum/")!
     static let allowedDomain = "haitactihon.com"
+
+    /// User-Agent giống Safari iOS để site không trả trang trắng cho WKWebView.
+    static let safariUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
 
     // MARK: - Trạng thái trang
 
@@ -49,12 +53,14 @@ final class WebSession: NSObject, ObservableObject {
         configuration.websiteDataStore = .default()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
 
         let view = WKWebView(
             frame: CGRect(x: 0, y: 0, width: 320, height: 568),
             configuration: configuration
         )
         view.allowsBackForwardNavigationGestures = false
+        view.customUserAgent = Self.safariUserAgent
 
         webView = view
         super.init()
@@ -115,7 +121,7 @@ final class WebSession: NSObject, ObservableObject {
         }
 
         if pageState == .needsLogin {
-            return .failure("Trang đang yêu cầu đăng nhập. Hãy bấm \"Mở trang web gốc\", đăng nhập rồi quay lại đây.")
+            return .failure("Bạn chưa đăng nhập. Hãy bấm \"Mở trang web gốc\", đăng nhập rồi quay lại đây.")
         }
 
         let needsLoad: Bool
@@ -139,7 +145,7 @@ final class WebSession: NSObject, ObservableObject {
                 return .failure("Không tải được trang đổi mật khẩu. Kiểm tra kết nối mạng rồi thử lại.")
             }
             if pageState == .needsLogin {
-                return .failure("Bạn cần đăng nhập trước. Hãy bấm \"Mở trang web gốc\" để đăng nhập.")
+                return .failure("Bạn chưa đăng nhập. Hãy bấm \"Mở trang web gốc\", đăng nhập rồi quay lại đây.")
             }
         }
 
@@ -192,7 +198,6 @@ final class WebSession: NSObject, ObservableObject {
 
     @MainActor
     private func waitForResult() async -> ChangeOutcome {
-        // Chờ một nhịp để trang kịp phản hồi / reload.
         try? await Task.sleep(nanoseconds: 1_200_000_000)
 
         let deadline = Date().addingTimeInterval(18)
@@ -308,17 +313,18 @@ final class WebSession: NSObject, ObservableObject {
         let passwordCount = object["passwordCount"] as? Int ?? 0
         let hasLogout = object["hasLogout"] as? Bool ?? false
         let hasLoginText = object["hasLoginText"] as? Bool ?? false
+        let currentURL = object["url"] as? String ?? ""
 
-        append("Dò trang: user=\(foundUsername) old=\(foundOld) new=\(foundNew) confirm=\(foundConfirm) pass=\(passwordCount) logout=\(hasLogout) loginText=\(hasLoginText)")
+        append("Dò trang: user=\(foundUsername) old=\(foundOld) new=\(foundNew) confirm=\(foundConfirm) pass=\(passwordCount) logout=\(hasLogout) loginText=\(hasLoginText) url=\(currentURL)")
 
         if foundOld && foundNew && foundConfirm {
             pageState = .ready
         } else if passwordCount >= 3 {
             pageState = .ready
-        } else if hasLogout && passwordCount >= 3 {
-            pageState = .ready
         } else if hasLoginText && passwordCount <= 1 {
             pageState = .needsLogin
+        } else if hasLogout && passwordCount == 0 {
+            pageState = .notFound
         } else {
             pageState = .notFound
         }
