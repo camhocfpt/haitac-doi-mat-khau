@@ -3,15 +3,10 @@ name: build-ipa
 on:
   push:
     branches: [main, master]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -136,16 +131,4 @@ jobs:
           rm -rf dist
           mkdir -p dist/Payload
           cp -R "$APP" dist/Payload/
-          rm -rf dist/Payload/HaiTacDoiMatKhau.app/_CodeSignature
-          rm -f HaiTacDoiMatKhau-unsigned.ipa
-          cd dist
-          zip -qry ../HaiTacDoiMatKhau-unsigned.ipa Payload
-          cd ..
-          ls -lh HaiTacDoiMatKhau-unsigned.ipa
-
-      - name: upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: HaiTacDoiMatKhau-unsigned-ipa
-          path: HaiTacDoiMatKhau-unsigned.ipa
-          if-no-files-found: error
+          rm -rf dist/Payload/HaiTacDoiMatKhau.app/_
