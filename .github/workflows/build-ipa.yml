@@ -25,18 +25,28 @@ jobs:
       - name: install-xcodegen
         run: |
           set -euo pipefail
-          URL="$(curl -fsSL https://api.github.com/repos/yonaskolb/XcodeGen/releases/latest | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a["name"]=="xcodegen.zip"), ""))')"
-          echo "zip: $URL"
-          if [ -n "$URL" ]; then
-            curl -fsSL -o xcodegen.zip "$URL"
-            unzip -q -o xcodegen.zip
-            BIN="$(find . -type f -name xcodegen | head -n 1)"
-            chmod +x "$BIN"
-            echo "$(cd "$(dirname "$BIN")" && pwd)" >> "$GITHUB_PATH"
-            "$PWD/$BIN" --version
-          else
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+
+          # 1) Nếu runner đã có sẵn thì dùng luôn
+          if command -v xcodegen >/dev/null 2>&1; then
+            xcodegen --version
+            exit 0
           fi
+
+          # 2) Ưu tiên Homebrew (ổn định nhất trên macos-15)
+          if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen; then
+            xcodegen --version
+            exit 0
+          fi
+
+          # 3) Fallback: tải bản pin version, KHÔNG gọi GitHub API
+          VER=2.42.0
+          curl -fsSL --retry 3 --retry-delay 2 -o xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
+          unzip -q -o xcodegen.zip
+          BIN="$(find . -type f -name xcodegen | head -n 1)"
+          chmod +x "$BIN"
+          echo "$(cd "$(dirname "$BIN")" && pwd)" >> "$GITHUB_PATH"
+          "$BIN" --version
 
       - name: generate
         run: xcodegen generate --spec project.yml
