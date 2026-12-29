@@ -27,8 +27,7 @@ jobs:
             printf '{\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n' > "$CAT/Contents.json"
           fi
 
-          if [ ! -f "$DIR/Contents.json" ]; then
-            cat > "$DIR/Contents.json" <<'JSON'
+          cat > "$DIR/Contents.json" <<'JSON'
           {
             "images" : [
               {
@@ -44,9 +43,22 @@ jobs:
             }
           }
           JSON
+
+          NEED=0
+          if [ ! -f "$DIR/AppIcon-1024.png" ]; then
+            NEED=1
+          else
+            W=$(sips -g pixelWidth "$DIR/AppIcon-1024.png" 2>/dev/null | awk '/pixelWidth/{print $2}')
+            H=$(sips -g pixelHeight "$DIR/AppIcon-1024.png" 2>/dev/null | awk '/pixelHeight/{print $2}')
+            A=$(sips -g hasAlpha "$DIR/AppIcon-1024.png" 2>/dev/null | awk '/hasAlpha/{print $2}')
+            echo "existing icon: ${W}x${H} alpha=${A}"
+            if [ "$W" != "1024" ] || [ "$H" != "1024" ] || [ "$A" = "yes" ]; then
+              NEED=1
+            fi
           fi
 
-          if [ ! -f "$DIR/AppIcon-1024.png" ]; then
+          if [ "$NEED" = "1" ]; then
+            echo "generating placeholder icon 1024x1024 (no alpha)"
             python3 - <<'PY'
           import struct, zlib
           w = h = 1024
@@ -63,6 +75,7 @@ jobs:
           fi
 
           ls -lh "$DIR"
+          cat "$DIR/Contents.json"
 
       - name: show-env
         run: |
