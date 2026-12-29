@@ -13,6 +13,7 @@ final class WebController: NSObject, ObservableObject {
     @Published var canGoForward: Bool = false
     @Published var blockedURL: URL?
     @Published var alertMessage: String?
+    @Published var loadError: String?
 
     let webView: WKWebView
 
@@ -22,9 +23,11 @@ final class WebController: NSObject, ObservableObject {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
 
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
+        view.customUserAgent = WebSession.safariUserAgent
 
         webView = view
         super.init()
@@ -52,11 +55,13 @@ final class WebController: NSObject, ObservableObject {
 
     func load(_ url: URL) {
         blockedURL = nil
+        loadError = nil
         webView.load(URLRequest(url: url))
     }
 
     func reload() {
         blockedURL = nil
+        loadError = nil
         if webView.url != nil {
             webView.reload()
         } else {
@@ -103,6 +108,7 @@ extension WebController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         DispatchQueue.main.async {
             self.urlString = webView.url?.absoluteString ?? ""
+            self.loadError = nil
         }
     }
 
@@ -110,18 +116,25 @@ extension WebController: WKNavigationDelegate {
         DispatchQueue.main.async {
             self.urlString = webView.url?.absoluteString ?? ""
             self.progress = 1.0
+            self.loadError = nil
         }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        DispatchQueue.main.async { self.progress = 0 }
+        DispatchQueue.main.async {
+            self.progress = 0
+            self.loadError = error.localizedDescription
+        }
     }
 
     func webView(_ webView: WKWebView,
                  didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }
-        DispatchQueue.main.async { self.progress = 0 }
+        DispatchQueue.main.async {
+            self.progress = 0
+            self.loadError = error.localizedDescription
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -191,6 +204,10 @@ struct BrowserSheet: View {
                     blockedBanner(url: blocked)
                 }
 
+                if let error = controller.loadError {
+                    errorBanner(message: error)
+                }
+
                 WebContainerView(controller: controller)
                     .background(Color(uiColor: .systemBackground))
 
@@ -218,7 +235,6 @@ struct BrowserSheet: View {
             controller.load(WebSession.changePasswordURL)
         }
         .onDisappear {
-            // Cookie đăng nhập đã được lưu vào data store dùng chung → nạp lại webview ẩn.
             session.reload()
         }
         .alert("Thông báo từ trang", isPresented: alertBinding) {
@@ -253,7 +269,7 @@ struct BrowserSheet: View {
             }
 
             Button {
-                controller.load(WebSession.changePasswordURL)
+                controller.load(WebSession.forumURL)
             } label: {
                 Image(systemName: "house")
             }
@@ -284,5 +300,25 @@ struct BrowserSheet: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .systemYellow).opacity(0.18))
+    }
+
+    private func errorBanner(message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Không tải được trang")
+                .font(.footnote.weight(.semibold))
+            Text(message)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(3)
+            Button {
+                controller.reload()
+            } label: {
+                Text("Thử lại")
+                    .font(.footnote.weight(.semibold))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .systemRed).opacity(0.12))
     }
 }
