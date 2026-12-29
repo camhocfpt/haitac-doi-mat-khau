@@ -131,4 +131,16 @@ jobs:
           rm -rf dist
           mkdir -p dist/Payload
           cp -R "$APP" dist/Payload/
-          rm -rf dist/Payload/HaiTacDoiMatKhau.app/_
+          rm -rf dist/Payload/HaiTacDoiMatKhau.app/_CodeSignature
+          rm -f HaiTacDoiMatKhau-unsigned.ipa
+          cd dist
+          zip -qry ../HaiTacDoiMatKhau-unsigned.ipa Payload
+          cd ..
+          ls -lh HaiTacDoiMatKhau-unsigned.ipa
+
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaiTacDoiMatKhau-unsigned-ipa
+          path: HaiTacDoiMatKhau-unsigned.ipa
+          if-no-files-found: error
