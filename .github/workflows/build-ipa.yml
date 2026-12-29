@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Tự hủy run cũ cùng nhánh khi có run mới -> không tốn phút vô ích
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: build
@@ -23,22 +28,20 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
 
       - name: install-xcodegen
+        timeout-minutes: 10
         run: |
           set -euo pipefail
 
-          # 1) Nếu runner đã có sẵn thì dùng luôn
           if command -v xcodegen >/dev/null 2>&1; then
             xcodegen --version
             exit 0
           fi
 
-          # 2) Ưu tiên Homebrew (ổn định nhất trên macos-15)
           if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen; then
             xcodegen --version
             exit 0
           fi
 
-          # 3) Fallback: tải bản pin version, KHÔNG gọi GitHub API
           VER=2.42.0
           curl -fsSL --retry 3 --retry-delay 2 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
@@ -51,10 +54,26 @@ jobs:
       - name: generate
         run: xcodegen generate --spec project.yml
 
+      - name: cache derived data
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: ${{ runner.os }}-dd-${{ hashFiles('project.yml', '**/*.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-dd-
+
       - name: build
+        timeout-minutes: 30
         run: |
           set -o pipefail
-          xcodebuild -project HaiTacDoiMatKhau.xcodeproj -scheme HaiTacDoiMatKhau -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
+          xcodebuild -project HaiTacDoiMatKhau.xcodeproj \
+            -scheme HaiTacDoiMatKhau \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            -quiet \
+            build
 
       - name: package
         run: |
